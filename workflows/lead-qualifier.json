@@ -1,0 +1,218 @@
+{
+  "name": "AutoFlow AI \u2014 Lead qualifier",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "autoflow-lead",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "eaf45f14-c530-5c29-ab9b-0df40eb79126",
+      "name": "New lead (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"gpt-4o-mini\", response_format: { type: \"json_object\" }, messages: [ { role: \"system\", content: \"You qualify sales leads for a web & AI development studio. Reply with JSON: {\\\"score\\\": 0-100, \\\"priority\\\": \\\"hot\\\"|\\\"warm\\\"|\\\"cold\\\", \\\"service\\\": string, \\\"summary\\\": string, \\\"reply\\\": string}\" }, { role: \"user\", content: `Name: ${$json.body.name}\\nCompany: ${$json.body.company}\\nBudget: ${$json.body.budget}\\nMessage: ${$json.body.message}` } ] }) }}",
+        "options": {}
+      },
+      "id": "060c3620-18fd-5a9c-a750-63eddb40ab52",
+      "name": "Qualify with OpenAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = JSON.parse($json.choices[0].message.content);\nconst lead = $('New lead (Webhook)').first().json.body;\nreturn [{ json: { ...lead, ...ai, received_at: new Date().toISOString() } }];"
+      },
+      "id": "65b8e572-22f8-55f3-80ed-29b694719484",
+      "name": "Parse AI result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.priority }}",
+              "value2": "hot"
+            }
+          ]
+        }
+      },
+      "id": "c077974b-fa22-5671-9606-93922d468c63",
+      "name": "Is it hot?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#sales",
+          "mode": "name"
+        },
+        "text": "=:fire: Hot lead ({{ $json.score }}/100): {{ $json.name }} from {{ $json.company }} \u2014 {{ $json.service }}\n{{ $json.summary }}",
+        "otherOptions": {}
+      },
+      "id": "0f3b4576-2767-5f18-a7d1-75752ab4bb3d",
+      "name": "Alert sales on Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        180
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=Thanks {{ $json.name }} \u2014 next steps",
+        "emailType": "text",
+        "message": "={{ $json.reply }}",
+        "options": {}
+      },
+      "id": "4d108f1c-6771-5794-98ba-5a90e8364de8",
+      "name": "Send personal reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        420
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, priority: $('Parse AI result').first().json.priority }) }}",
+        "options": {}
+      },
+      "id": "fe770832-1042-5599-8584-bde686cf3b04",
+      "name": "Respond to form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "New lead (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Qualify with OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify with OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Parse AI result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI result": {
+      "main": [
+        [
+          {
+            "node": "Is it hot?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is it hot?": {
+      "main": [
+        [
+          {
+            "node": "Alert sales on Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send personal reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send personal reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send personal reply": {
+      "main": [
+        [
+          {
+            "node": "Respond to form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

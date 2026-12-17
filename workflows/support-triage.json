@@ -1,0 +1,204 @@
+{
+  "name": "AutoFlow AI \u2014 Support email triage",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "filters": {
+          "labelIds": [
+            "INBOX"
+          ]
+        }
+      },
+      "id": "b1594726-5890-5c51-b2bf-a8c612292919",
+      "name": "New support email",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: \"gpt-4o-mini\", response_format: { type: \"json_object\" }, messages: [ { role: \"system\", content: \"Triage customer support emails. Reply with JSON: {\\\"category\\\": \\\"billing\\\"|\\\"bug\\\"|\\\"question\\\"|\\\"feedback\\\", \\\"urgent\\\": true|false, \\\"sentiment\\\": \\\"positive\\\"|\\\"neutral\\\"|\\\"negative\\\", \\\"summary\\\": string}\" }, { role: \"user\", content: `Subject: ${$json.subject}\\n\\n${$json.text}` } ] }) }}",
+        "options": {}
+      },
+      "id": "5148a4f3-8293-5eac-ac52-268549dbb97e",
+      "name": "Triage with OpenAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = JSON.parse($json.choices[0].message.content);\nconst mail = $('New support email').first().json;\nreturn [{ json: { from: mail.from?.value?.[0]?.address || mail.from, subject: mail.subject, ...ai } }];"
+      },
+      "id": "dd19df1e-b7d4-5103-b980-1e802ed22097",
+      "name": "Merge result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.urgent }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "5260f13e-6fac-572d-8e22-899babdde0cb",
+      "name": "Urgent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#support-urgent",
+          "mode": "name"
+        },
+        "text": "=:rotating_light: {{ $json.category }} from {{ $json.from }}: {{ $json.summary }}",
+        "otherOptions": {}
+      },
+      "id": "69377c7b-26c4-5d74-8181-16bf1d857038",
+      "name": "Page on-call in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        180
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#support",
+          "mode": "name"
+        },
+        "text": "=[{{ $json.category }} \u00b7 {{ $json.sentiment }}] {{ $json.subject }} \u2014 {{ $json.summary }}",
+        "otherOptions": {}
+      },
+      "id": "eb01c549-69ab-546b-ba88-cdcc8a10a15b",
+      "name": "Post to support channel",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        420
+      ],
+      "credentials": {
+        "slackApi": {
+          "id": "",
+          "name": "Slack account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "New support email": {
+      "main": [
+        [
+          {
+            "node": "Triage with OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Triage with OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Merge result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge result": {
+      "main": [
+        [
+          {
+            "node": "Urgent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Urgent?": {
+      "main": [
+        [
+          {
+            "node": "Page on-call in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post to support channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
